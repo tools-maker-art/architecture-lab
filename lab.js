@@ -1,28 +1,38 @@
 const $=id=>document.getElementById(id)
 const read=k=>{try{return localStorage.getItem('lab1'+k)}catch{}}
 function save(k,v){try{localStorage.setItem('lab1'+k,v)}catch{}}
-let ga=false
-function eventLog(name){if(ga)window.gtag('event',name,{lab:'architecture_lab',case_id:i+1})}
-function consent(on){
- save('ga',on?'yes':'no')
- $('privacy').textContent=on?'Analytics enabled. Switching off reloads this page.':'Analytics off.'
- $('yes').hidden=on
- $('no').hidden=!on
- if(!on){if(ga)location.reload();return}
- if(ga||location.protocol!=='https:')return
- ga=true
- const id='G-D07X3PS2ET',s=document.createElement('script')
- window.dataLayer=[]
+const measurement='G-D07X3PS2ET'
+const tracking=location.protocol==='https:' && read('ga')!=='no'
+if(tracking){
+ window.dataLayer=window.dataLayer||[]
  window.gtag=function(){window.dataLayer.push(arguments)}
  window.gtag('js',new Date())
- window.gtag('config',id,{allow_google_signals:false,allow_ad_personalization_signals:false})
- s.async=true
- s.src='https://www.googletagmanager.com/gtag/js?id='+id
- document.head.append(s)
+ window.gtag('config',measurement,{allow_google_signals:false,allow_ad_personalization_signals:false})
+ const tag=document.createElement('script')
+ tag.async=true
+ tag.src='https://www.googletagmanager.com/gtag/js?id='+measurement
+ document.head.append(tag)
 }
-$('yes').onclick=()=>consent(true)
-$('no').onclick=()=>consent(false)
-if(read('ga'))consent(read('ga')==='yes')
+function eventLog(name,fields={}){
+ if(tracking)window.gtag('event',name,{lab:'architecture_lab',domain_id:1,...fields})
+}
+let activeSince=null,elapsed=0
+function pauseAttempt(){
+ if(activeSince!==null)elapsed+=performance.now()-activeSince
+ activeSince=null
+}
+function resumeAttempt(){
+ if(!document.hidden && !(i in answers) && activeSince===null)activeSince=performance.now()
+}
+function beginAttempt(){
+ elapsed=0
+ activeSince=null
+ if(!(i in answers)){
+  resumeAttempt()
+  eventLog('lab_case_start',{case_id:i+1})
+ }
+}
+document.addEventListener('visibilitychange',()=>document.hidden?pauseAttempt():resumeAttempt())
 let i=Number(read('index'))||0, answers=JSON.parse(read('answers')||'{}'),pick
 function diagram(path,trace,win){
  const color=trace?(win?'#79e4c6':'#ffae84'):'#8ec3ff'
@@ -33,7 +43,7 @@ function diagram(path,trace,win){
  (events?'<text x="173" y="'+(29+j*50)+'" style="fill:'+color+'">'+events[j]+'</text>':'')).join('')+
  (events&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'<circle cx="11" cy="125" r="5" fill="'+color+'"><animate attributeName="cy" values="25;25;75;75;125;125" dur="3s"/></circle>':'')+'</svg>'
 }
-function go(n){i=n;save('index',i);render();window.scrollTo(0,0)}
+function go(n){i=n;save('index',i);render();beginAttempt();window.scrollTo(0,0)}
 function render(){
  const [topic,title,story,q,keys,...opts]=cases[i],correct=opts.pop(),done=i in answers
  pick=answers[i]
@@ -57,7 +67,12 @@ function render(){
  $('note').scrollIntoView();return
  }
  if(pick===undefined)return
- answers[i]=pick;save('answers',JSON.stringify(answers));eventLog('lab_commit');render();$('result').scrollIntoView()
+ answers[i]=pick;save('answers',JSON.stringify(answers));pauseAttempt()
+ eventLog('lab_commit',{case_id:i+1,time_spent_ms:Math.round(elapsed),correct_count:Number(pick===correct)})
+ if(cases.every((_,n)=>n in answers)){
+  eventLog('lab_complete',{correct_count:cases.filter((c,n)=>answers[n]===c[9]).length,case_count:cases.length})
+ }
+ render();$('result').scrollIntoView()
  }
  if(done)$('again').onclick=()=>{delete answers[i];save('answers',JSON.stringify(answers));go(i)}
  $('copy').onclick=async()=>{
@@ -66,6 +81,8 @@ function render(){
  }
 }
 render()
+eventLog("lab_open")
+beginAttempt()
 let end=Number(read('deadline'))
 function tick(){
  if(!end)return
